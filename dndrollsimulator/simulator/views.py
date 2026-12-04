@@ -1,5 +1,9 @@
+import json
+import logging
 import secrets
+from urllib.parse import urlsplit
 
+from django.conf import settings
 from django.shortcuts import get_object_or_404, render, redirect
 from django.contrib import messages
 from django.contrib.auth import login, update_session_auth_hash, get_user_model
@@ -10,9 +14,61 @@ from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.views.decorators.http import require_POST
 from django.db.models import Q
 from django import forms
-from .models import Character, DiceRoll, UserPreferences
+from pywebpush import WebPushException, webpush
+
+from .models import Character, DiceRoll, PushSubscription, UserPreferences
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
+PUSH_ENDPOINT_DOMAINS = (
+    "fcm.googleapis.com",
+    "push.services.mozilla.com",
+    "notify.windows.com",
+    "notify.windows.net",
+    "web.push.apple.com",
+)
+
+
+def _read_push_payload(request):
+    if len(request.body) > 4096:
+        return None
+
+    try:
+        payload = json.loads(request.body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+
+    return payload if isinstance(payload, dict) else None
+
+
+def _is_supported_push_endpoint(endpoint):
+    try:
+        parsed = urlsplit(endpoint)
+        port = parsed.port
+    except ValueError:
+        return False
+
+    hostname = parsed.hostname
+    return (
+        parsed.scheme == "https"
+        and hostname is not None
+        and not parsed.username
+        and not parsed.password
+        and port in (None, 443)
+        and any(
+            hostname == domain or hostname.endswith(f".{domain}")
+            for domain in PUSH_ENDPOINT_DOMAINS
+        )
+    )
+
+
+def _push_subscription_owner(request):
+    if request.user.is_authenticated:
+        return {"user": request.user, "session_key": None}
+
+    if request.session.session_key is None:
+        request.session.create()
+    return {"user": None, "session_key": request.session.session_key}
 
 
 class UserPreferencesForm(forms.ModelForm):
@@ -350,7 +406,134 @@ def settings_page(request):
         "preferences_form": preferences_form,
         "username_form": username_form,
         "password_form": password_form,
+        "vapid_public_key": settings.VAPID_PUBLIC_KEY,
     })
+
+
+def push_notifications_page(request):
+    return render(request, "notifications.html", {
+        "vapid_public_key": settings.VAPID_PUBLIC_KEY,
+    })
+
+
+@require_POST
+def subscribe_to_push(request):
+    payload = _read_push_payload(request)
+    if payload is None:
+        return JsonResponse({"error": "Invalid JSON request."}, status=400)
+
+    endpoint = payload.get("endpoint")
+    keys = payload.get("keys")
+    if (
+        not isinstance(endpoint, str)
+        or len(endpoint) > 2048
+        or not _is_supported_push_endpoint(endpoint)
+        or not isinstance(keys, dict)
+        or not isinstance(keys.get("p256dh"), str)
+        or not isinstance(keys.get("auth"), str)
+        or not keys["p256dh"]
+        or not keys["auth"]
+        or len(keys["p256dh"]) > 256
+        or len(keys["auth"]) > 128
+    ):
+        return JsonResponse({"error": "Invalid push subscription."}, status=400)
+
+    owner = _push_subscription_owner(request)
+    subscription, created = PushSubscription.objects.update_or_create(
+        endpoint=endpoint,
+        defaults={
+            **owner,
+            "p256dh": keys["p256dh"],
+            "auth": keys["auth"],
+        },
+    )
+    return JsonResponse(
+        {"subscribed": True, "id": subscription.pk},
+        status=201 if created else 200,
+    )
+
+
+@require_POST
+def unsubscribe_from_push(request):
+    payload = _read_push_payload(request)
+    endpoint = payload.get("endpoint") if payload is not None else None
+    if not isinstance(endpoint, str) or len(endpoint) > 2048:
+        return JsonResponse({"error": "Invalid push subscription."}, status=400)
+
+    owner = _push_subscription_owner(request)
+    deleted, _ = PushSubscription.objects.filter(
+        **owner,
+        endpoint=endpoint,
+    ).delete()
+    return JsonResponse({"unsubscribed": deleted > 0})
+
+
+@require_POST
+def send_test_push(request):
+    if not all((
+        settings.VAPID_PUBLIC_KEY,
+        settings.VAPID_PRIVATE_KEY,
+        settings.VAPID_SUBJECT,
+    )):
+        return JsonResponse(
+            {"error": "Push notifications are not configured on the server."},
+            status=503,
+        )
+
+    owner = _push_subscription_owner(request)
+    subscriptions = PushSubscription.objects.filter(**owner)
+    if not subscriptions.exists():
+        return JsonResponse(
+            {"error": "Enable notifications on this device first."},
+            status=409,
+        )
+
+    sent = 0
+    failed = False
+    for subscription in subscriptions:
+        try:
+            webpush(
+                subscription_info={
+                    "endpoint": subscription.endpoint,
+                    "keys": {
+                        "p256dh": subscription.p256dh,
+                        "auth": subscription.auth,
+                    },
+                },
+                data=json.dumps({
+                    "title": "D&D Simulator",
+                    "body": "Push notifications are working!",
+                    "url": "/notifications/",
+                }),
+                vapid_private_key=settings.VAPID_PRIVATE_KEY,
+                vapid_claims={"sub": settings.VAPID_SUBJECT},
+                ttl=86400,
+                timeout=10,
+            )
+        except WebPushException as error:
+            response = error.response
+            if response is not None and response.status_code in (404, 410):
+                subscription.delete()
+                continue
+            logger.exception(
+                "Push delivery failed for subscription %s.",
+                subscription.pk,
+            )
+            failed = True
+        else:
+            sent += 1
+
+    if failed:
+        return JsonResponse(
+            {"error": "One or more notifications could not be sent."},
+            status=502,
+        )
+    if not sent:
+        return JsonResponse(
+            {"error": "The saved subscriptions expired. Enable notifications again."},
+            status=410,
+        )
+    return JsonResponse({"sent": sent})
 
 
 @login_required

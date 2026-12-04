@@ -23,8 +23,32 @@ from django.conf import settings
 from django.contrib.staticfiles.urls import staticfiles_urlpatterns
 from django.conf.urls.static import static
 from django.shortcuts import redirect
+from django.views.generic import TemplateView
+from django.contrib.staticfiles import finders
+from django.http import FileResponse
+
+def service_worker(request):
+    file_path = finders.find("service-worker.js")
+
+    response = FileResponse(
+        open(file_path, "rb"),
+        content_type="application/javascript"
+    )
+
+    response["Cache-Control"] = "no-cache"
+    return response
 
 urlpatterns = [
+    path("service-worker.js", service_worker),
+    path("offline/",TemplateView.as_view(template_name="offline.html")),
+    path("push/subscribe/", views.subscribe_to_push, name="push_subscribe"),
+    path("push/unsubscribe/", views.unsubscribe_from_push, name="push_unsubscribe"),
+    path("push/test/", views.send_test_push, name="push_test"),
+    path(
+        "notifications/",
+        views.push_notifications_page,
+        name="push_notifications",
+    ),
     path('', lambda request: redirect('login_page')),
     path('admin/', admin.site.urls),
     path("accounts/", include("django.contrib.auth.urls")),

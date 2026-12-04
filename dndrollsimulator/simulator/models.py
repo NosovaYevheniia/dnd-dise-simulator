@@ -106,3 +106,33 @@ class DiceRoll(models.Model):
 
     def __str__(self):
         return f"{self.quantity}d{self.sides}: {self.total}"
+
+
+class PushSubscription(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="push_subscriptions",
+    )
+    session_key = models.CharField(max_length=40, null=True, blank=True)
+    endpoint = models.URLField(max_length=2048, unique=True)
+    p256dh = models.CharField(max_length=256)
+    auth = models.CharField(max_length=128)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(user__isnull=False, session_key__isnull=True)
+                    | models.Q(user__isnull=True, session_key__isnull=False)
+                ),
+                name="push_subscription_has_one_owner",
+            ),
+        ]
+
+    def __str__(self):
+        owner = self.user if self.user_id else "anonymous browser session"
+        return f"Push subscription for {owner}"

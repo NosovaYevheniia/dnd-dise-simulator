@@ -1,5 +1,6 @@
 * {
     box-sizing: border-box;
+    font-family: "Monaco", monospace;
 }
 
 body {
@@ -8,7 +9,6 @@ body {
     padding: 30px 20px 30px 260px;
     background: linear-gradient(135deg, #241333, #4b286d);
     color: #333;
-    font-family: Arial, sans-serif;
 }
 
 body.home-page {
@@ -17,6 +17,23 @@ body.home-page {
 
 body.home-page .page-card {
     border: 2px solid #d4af37;
+}
+
+body.home-page .roll-btn {
+    display: inline-block;
+    margin: 15px 6px 0;
+    padding: 12px 25px;
+    border: 2px solid #d4af37;
+    border-radius: 8px;
+    background: #4b286d;
+    color: #fff;
+    font-weight: bold;
+    text-decoration: none;
+}
+
+body.home-page .roll-btn:hover {
+    background: #68418c;
+    color: #ffd700;
 }
 
 .sidebar {
@@ -241,6 +258,10 @@ body.home-page .page-card {
     border-radius: 15px;
     background: rgba(255,255,255,0.94);
     box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+}
+
+.login-card h2 {
+    text-align: center;
 }
 
 .login-card input {

@@ -23,6 +23,11 @@
     Don't have an account?
     <a href="{% url 'register' %}" class="register-link">Register</a>
 </p>
+<p>
+    <a href="{% url 'push_notifications' %}" class="register-link">
+        Enable notifications without signing in
+    </a>
+</p>
 {% endblock %}
 
 {% block button_text %}Login{% endblock %}

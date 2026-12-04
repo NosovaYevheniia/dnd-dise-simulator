@@ -1,0 +1,12 @@
+<script>
+    if ("serviceWorker" in navigator) {
+        navigator.serviceWorker
+            .register("/service-worker.js")
+            .then(registration => {
+                console.log("PWA registered successfully");
+            })
+            .catch(error => {
+                console.error("PWA registration failed", error);
+            });
+    }
+</script>

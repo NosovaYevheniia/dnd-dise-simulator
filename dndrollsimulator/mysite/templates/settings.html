@@ -1,4 +1,5 @@
 {% extends "base_template.html" %}
+{% load static %}
 
 {% block title %}D&amp;D - Settings{% endblock %}
 {% block page_class %} settings-page{% endblock %}
@@ -86,4 +87,6 @@
         <button class="settings-btn" type="submit">Change password</button>
     </form>
 </section>
+
+{% include "includes/push_notifications.html" %}
 {% endblock %}

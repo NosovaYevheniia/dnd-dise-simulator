@@ -1,0 +1,33 @@
+{% load static %}
+
+<section class="settings-section" aria-labelledby="push-heading">
+    <h2 id="push-heading">Push notifications</h2>
+    <p class="help-text">
+        Enable notifications on this browser and send a test notification.
+        No Google or D&amp;D account is required.
+    </p>
+    <form id="push-notifications-form">
+        {% csrf_token %}
+        <button class="settings-btn" id="push-enable" type="button">
+            Enable notifications
+        </button>
+        <button class="settings-btn" id="push-disable" type="button" hidden>
+            Disable notifications
+        </button>
+        <button class="settings-btn" id="push-test" type="button" disabled>
+            Send test notification
+        </button>
+    </form>
+    <p id="push-status" class="help-text" role="status" aria-live="polite"></p>
+    <div
+        id="push-config"
+        data-public-key="{{ vapid_public_key }}"
+        data-subscribe-url="{% url 'push_subscribe' %}"
+        data-unsubscribe-url="{% url 'push_unsubscribe' %}"
+        data-test-url="{% url 'push_test' %}">
+    </div>
+</section>
+<script
+    src="{% static 'simulator/push-notifications.js' %}"
+    defer>
+</script>
